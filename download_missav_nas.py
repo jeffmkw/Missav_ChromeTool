@@ -52,6 +52,10 @@ NAS 宿主机下载（本机 collect + NAS 用 Python urllib 拉 surrit CDN）
      >> logs/missav_nas_$(date +%Y%m%d_%H%M%S).log 2>&1 &
    echo "started pid $!"
 
+   入库后字幕（.env 默认 SUBTITLE_ASR/ONLINE/TRANSLATE 开）：启动日志应有「字幕流水线: …」；
+   观测 logs/subtitle_pipeline.log、logs/translate_queue.log；临时关 LLM 兜底加 --no-translate。
+   详见 README「字幕流水线」；字幕依赖同级目录 tool_video_transcript（含 .venv）。
+
 4. 前台短测（仅调试；勿用于长任务）:
    python3 download_missav_nas.py --download-only --max-segments 5
    # 或单条:
@@ -159,10 +163,32 @@ def main() -> None:
         default="python",
         help="CDN 下载后端（默认 python；curl 在 NAS 上常被 CF 拦）",
     )
+    parser.add_argument("--asr", dest="subtitle_asr", action="store_true", default=None,
+                        help="入库后自动 ASR 转录字幕（默认读 .env 的 SUBTITLE_ASR）")
+    parser.add_argument("--no-asr", dest="subtitle_asr", action="store_false",
+                        help="关闭自动 ASR")
+    parser.add_argument("--translate", dest="subtitle_translate", action="store_true",
+                        default=None,
+                        help="ASR 后自动翻译中文字幕（默认读 .env 的 SUBTITLE_TRANSLATE）")
+    parser.add_argument("--no-translate", dest="subtitle_translate", action="store_false",
+                        help="关闭自动翻译（只出 ja.srt）")
     args = parser.parse_args()
 
     for msg in bootstrap_workspace():
         print(msg)
+
+    # 字幕流水线：按 .env/CLI 武装入库钩子（本机 download_missav.py 入口不会武装，钩子 no-op）
+    try:
+        import subtitle_pipeline
+
+        s = subtitle_pipeline.arm(asr=args.subtitle_asr, translate=args.subtitle_translate)
+        if s["asr"] or s["translate"] or s["online"]:
+            print(f"字幕流水线: ASR={'开' if s['asr'] else '关'}"
+                  f" 在线字幕={'开' if s['online'] else '关'}"
+                  f" LLM翻译={'开' if s['translate'] else '关'}"
+                  f"（段数上限 {s['max_segments']}）")
+    except Exception as exc:  # noqa: BLE001
+        print(f"字幕流水线武装失败，已按关闭处理（不影响下载）: {exc}", file=sys.stderr)
 
     max_segments = None if args.full or args.max_segments is None else args.max_segments
 
@@ -231,6 +257,9 @@ def main() -> None:
             else:
                 shelved = shelve_pending_dir(pending, result.mp4_path, jav_library_dir)
                 append_downloaded_jav(code)
+                from download_missav import _subtitle_hook
+
+                _subtitle_hook(shelved.video_path)
                 print(f"已入库: {shelved.video_path}")
     except (DownloadError, TabCheckError) as exc:
         print(f"错误: {exc}", file=sys.stderr)
