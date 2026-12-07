@@ -4,7 +4,34 @@
 
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [2026-12-08]
+
+### Changed
+
+- 文档：`README.md`、`PROJECT_PROGRESS.md`、`字幕流水线集成计划.md`、`CLAUDE.md`（本地）、`download_missav.py` / `download_missav_nas.py` 文件头——统一字幕顺序为 **ASR → 在线对齐 → LLM 兜底**；写明 **仅 NAS 下载入口** 默认 `arm()` 自动出字幕，本机下载需 `subtitle_pipeline.py` 补拉。
+
+## [2026-11-25]
+
+### Added
+- **字幕流水线**：NAS 下载入库后自动出中文字幕，按执行顺序：**本地 ASR → 在线字幕对齐 → LLM 翻译兜底**（中文优先用在线人翻，对不齐才进队列）
+  - 新增 `subtitle_pipeline.py`（编排层）：入库钩子自动触发；`run` 单片前台跑、`retry` 单片补拉、`backfill` 全库扫补（默认 dry-run）、`sweeper` 常驻守护定期扫库自动补 ASR
+  - 新增 `online_subtitles.py`：subtitlecat.com（免登录、国内直连）按番号下载现成中文字幕，用本地 ASR 转录做**语音活动互相关对齐**，自动计算并应用时间轴偏移（±180s，实测正确恢复 +144.5s / +126.5s / -5.5s 等偏移）；对齐不可信（歧义/覆盖率不足）一律走兜底，不出错字幕
+  - 本地 ASR：SenseVoiceSmall + VAD 切窗（复用 `tool_video_transcript`），worker 并发槽位限流（`SUBTITLE_ASR_SLOTS`）
+  - 兜底 LLM 翻译：`tool_video_transcript/scripts/translate_queue.py`，接口用户自配（任意 OpenAI 兼容服务，`SUBTITLE_TRANSLATE_BASE/KEY/MODEL`），多片合并批译 + AIMD 自适应 + 断流抢救
+  - 常驻守护（supervisor 模式，崩溃 60s 自动拉起、flock 防重复）：`tool_video_transcript/scripts/queue_supervisor.sh`（翻译队列）、`scripts/asr_sweeper_supervisor.sh`（ASR 清扫）
+  - 新增开关（`.env`）：`SUBTITLE_ASR` / `SUBTITLE_ONLINE` / `SUBTITLE_TRANSLATE`（均默认开）；NAS 入口对应 `--no-asr` / `--no-translate` 临时覆盖
+  - 翻译队列可选每日请求预算 `VTRANS_TRANSLATE_DAILY_BUDGET`（默认 0 不限）
+  - 字幕产物：视频同目录 `{主名}.zh.srt`（中文）+ `{主名}.ja.srt`（日语原文），飞牛/Emby 按后缀识别语言
+
+### Changed
+  - `download_missav.py` / `download_missav_nas.py`：入库成功后调字幕钩子（best-effort，失败不影响下载）；**仅 NAS 入口** `download_missav_nas.py` 启动时 `subtitle_pipeline.arm()`，本机下载默认不武装
+  - 翻译队列重构：删除免费档每日配额/熔断/睡到次日逻辑（接口用户自配后不预设限额），并发/间隔/段数上限全部环境变量化（`VTRANS_TRANSLATE_*`）
+  - 失败留痕：ASR/翻译失败写任务目录 `.sp_failed` 标记，`backfill` 扫描优先捞曾失败的
+
+### Notes
+- 字幕流水线详细设计与实测数据见 `字幕流水线集成计划.md`（含 13/13 对齐零错误的真值验证记录）
+- wav 缓存树（`SUBTITLE_WAV_CACHE`）属主为 colwer，其他用户运行会自动回退任务目录本地抽音频
+- 2026-11-25 起片库中文字幕覆盖 3887/3939（98.7%），剩余为 ASR 积压与无音轨片
 
 ### Changed
 - **采集定稿后再下载（2026-11-01）**
