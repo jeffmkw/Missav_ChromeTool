@@ -32,6 +32,8 @@ nas_tmp/
 downloads/
 covers/
 pending/
+logs/
+scripts/_*.py
 *.json.tmp
 *.txt.tmp
 
