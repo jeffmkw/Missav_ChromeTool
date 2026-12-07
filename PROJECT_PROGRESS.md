@@ -1,6 +1,6 @@
 # 项目进展备注
 
-更新时间：2026-11-01
+更新时间：2026-12-08
 
 ## 当前目标
 
@@ -32,3 +32,12 @@
 - 标签行有时没写入，例如 XVSR-823 网页上的 `MAX-A`。
 - 地址里的 `uncensored-leak` 会被去掉，番号保存为基础番号，例如 `XVSR-823-UNCENSORED-LEAK` 记成 `XVSR-823`。
 - 片库里已经有的片子，重新采集只刷新 `pending/`，不会改片库里的旧 NFO。
+
+## 2026-11-21：字幕流水线集成（已完成）
+
+- NAS `download_missav_nas.py --download-only` 启动时按 `.env` 武装；入库后自动：本地 ASR（SenseVoice）
+  → 在线字幕（subtitlecat，ASR 互相关对齐）→ 兜底 LLM 翻译（OpenAI 兼容接口用户自配）。
+- 本机 `download_missav.py --download-only` **不** `arm()`，仅下载入库；补字幕用 `subtitle_pipeline.py retry/backfill`。
+- 编排层 `subtitle_pipeline.py` + `online_subtitles.py`；可选 `queue_supervisor.sh` / `asr_sweeper_supervisor.sh`。
+- 开关：`.env` `SUBTITLE_ASR` / `SUBTITLE_ONLINE` / `SUBTITLE_TRANSLATE`（默认开）；NAS CLI `--no-asr` / `--no-translate` 可覆盖。
+- 用户文档：`README.md` 字幕流水线与 NAS 下载节；设计实录见 `字幕流水线集成计划.md` 第 8 节。
