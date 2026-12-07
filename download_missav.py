@@ -29,13 +29,16 @@
    → 只下载清单里 ready、且 pending/{番号}/ 已有 NFO 和封面的条目
    → 合并后把 mp4 放进该目录，补上时长，整夹搬到
      {JAV_LIBRARY_DIR}/JAV/{女优}/[番号] 标题/
+   → 本入口不武装字幕流水线（入库后不出字幕）；补字幕见 subtitle_pipeline.py 或改用 NAS 下载
    → 资料不全的 incomplete 不会下载
    → --max-segments 测试：不入库、不登记
    → 默认开启进度页（http://127.0.0.1:8777）；--no-web 可关闭
 
 6. NAS 宿主机下载（Python urllib 拉 CDN；采集仍用上面 --collect）:
+   python3 download_missav_nas.py --download-only
    python3 download_missav_nas.py --download-only --no-web
    python3 download_missav_nas.py --download-only --max-segments 5 --no-web
+   → 入库后按 .env 自动 ASR → 在线字幕 → LLM 兜底（见 README 字幕流水线）；--no-asr / --no-translate 可关
 """
 
 from __future__ import annotations
@@ -529,6 +532,20 @@ def resolve_pending_dir(pending_dir: str) -> Path | None:
     return path
 
 
+def _subtitle_hook(video_path) -> None:
+    """入库成功后触发字幕流水线（best-effort，失败绝不影响下载）。
+
+    只有 NAS 入口（download_missav_nas.py）用 --asr/--translate 武装过才生效；
+    本机入口未武装时是 no-op。
+    """
+    try:
+        import subtitle_pipeline
+
+        subtitle_pipeline.on_video_shelved(video_path)
+    except Exception:
+        pass
+
+
 def _package_or_move_to_library(
     mp4_path: Path | str,
     entry: CheckList2Entry,
@@ -695,6 +712,7 @@ def run_download_only(
                 )
                 result.mp4_path = final_path
                 if package_result is not None:
+                    _subtitle_hook(final_path)
                     print(
                         f"  [入库] {code} → {final_path}"
                         f" (scrape_needed={package_result.scrape_needed}"
@@ -1115,6 +1133,7 @@ def main() -> None:
                     shelved = shelve_pending_dir(pending, result.mp4_path, jav_library_dir)
                     dest = shelved.video_path
                     append_downloaded_jav(code)
+                    _subtitle_hook(dest)
                     print(f"[入库] {code} → {dest}")
                 else:
                     print(f"未入库（没有待下载目录）: {result.mp4_path}")
